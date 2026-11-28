@@ -34,35 +34,54 @@ def ai_reply(user_text):
             "ektu pore Connie tomake reply dibe. "
             "Tumi ki jante chao, seta ektu details e likho."
         )
-    try:
-        url = (
-            "https://generativelanguage.googleapis.com/v1beta/models/"
-            f"gemini-2.0-flash:generateContent?key={GEMINI_API_KEY}"
-        )
-        payload = {
-            "contents": [
-                {
-                    "parts": [
-                        {
-                            "text": (
-                                "You are a helpful Telegram bot assistant. "
-                                "Reply in the same language as the user, "
-                                "short and helpful.\n\nUser: " + user_text
-                            )
-                        }
-                    ]
-                }
-            ]
-        }
-        resp = requests.post(url, json=payload, timeout=30)
-        resp.raise_for_status()
-        data = resp.json()
-        return data["candidates"][0]["content"]["parts"][0]["text"]
-    except Exception:
-        return (
-            "Tomar message ta peyechi, kintu ekhon AI reply dite parchi na. "
-            "Connie ektu pore reply dibe."
-        )
+    # Fast lite models first: gemini-2.0/2.5-flash return 404 for new
+    # users now, and gemini-3.8-flash takes ~50s (past Vercel's ~10s
+    # function limit), so it never answers in time. The lite models
+    # answer in ~1s. Try them in order, logging failures for Vercel logs.
+    models = ["gemini-3.5-flash-lite", "gemini-flash-lite-latest"]
+    last_error = ""
+    for model in models:
+        try:
+            url = (
+                "https://generativelanguage.googleapis.com/v1beta/models/"
+                f"{model}:generateContent?key={GEMINI_API_KEY}"
+            )
+            payload = {
+                "contents": [
+                    {
+                        "parts": [
+                            {
+                                "text": (
+                                    "You are a helpful Telegram bot assistant. "
+                                    "Reply in the same language as the user, "
+                                    "short and helpful.\n\nUser: " + user_text
+                                )
+                            }
+                        ]
+                    }
+                ],
+                "generationConfig": {"maxOutputTokens": 1024},
+            }
+            resp = requests.post(url, json=payload, timeout=8)
+            if resp.status_code != 200:
+                last_error = f"{model}: HTTP {resp.status_code} {resp.text[:200]}"
+                print("Gemini error:", last_error, flush=True)
+                continue
+            data = resp.json()
+            reply_text = data["candidates"][0]["content"]["parts"][0]["text"]
+            if reply_text:
+                return reply_text
+            last_error = f"{model}: empty reply"
+            print("Gemini error:", last_error, flush=True)
+        except Exception as e:
+            last_error = f"{model}: {e}"
+            print("Gemini error:", last_error, flush=True)
+            break  # a timeout here means Vercel is nearly out of time
+    print("Gemini failed, last error:", last_error, flush=True)
+    return (
+        "Tomar message ta peyechi, kintu ekhon AI reply dite parchi na. "
+        "Connie ektu pore reply dibe."
+    )
 
 
 @app.route("/", methods=["GET"])
