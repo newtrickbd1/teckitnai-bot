@@ -1,1 +1,1 @@
-{"rewrites":[{"destination":"/api/index","source":"/(.*)"}]}
+{"rewrites":[{"destination":"/api/index?path=$1","source":"/(.*)"}]}
