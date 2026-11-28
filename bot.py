@@ -9,6 +9,7 @@ BOT_TOKEN = os.environ.get("BOT_TOKEN", "")
 WEBHOOK_SECRET = os.environ.get("WEBHOOK_SECRET", "")
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
 TELEGRAM_API = f"https://api.telegram.org/bot{BOT_TOKEN}"
+OWNER_CHAT_ID = 5575844896  # Connie (@Newtrickbd) - address her as Sir
 
 
 def send_message(chat_id, text):
@@ -83,12 +84,20 @@ def webhook():
     if not chat_id or not text:
         return jsonify({"ok": True})
     if text == "/start":
-        reply = (
-            "Hi! Ami Muse ai bot. Tomake kivabe help korte pari? "
-            "Tomar proshno ta likho, ami reply dibo."
-        )
+        if chat_id == OWNER_CHAT_ID:
+            reply = (
+                "Hi Sir! Ami Muse ai bot. Tomake kivabe help korte pari? "
+                "Tomar proshno ta likho, ami reply dibo."
+            )
+        else:
+            reply = (
+                "Hi! Ami Muse ai bot. Tomake kivabe help korte pari? "
+                "Tomar proshno ta likho, ami reply dibo."
+            )
     else:
         reply = ai_reply(text)
+        if chat_id == OWNER_CHAT_ID and not reply.startswith("Sir"):
+            reply = "Sir, " + reply
     send_message(chat_id, reply)
     return jsonify({"ok": True})
 
