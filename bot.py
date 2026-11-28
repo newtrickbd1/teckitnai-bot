@@ -1,0 +1,98 @@
+import os
+import json
+import requests
+from flask import Flask, request, jsonify
+
+app = Flask(__name__)
+
+BOT_TOKEN = os.environ.get("BOT_TOKEN", "")
+WEBHOOK_SECRET = os.environ.get("WEBHOOK_SECRET", "")
+GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
+TELEGRAM_API = f"https://api.telegram.org/bot{BOT_TOKEN}"
+
+
+def send_message(chat_id, text):
+    if not BOT_TOKEN:
+        return {"ok": False, "error": "BOT_TOKEN missing"}
+    # Telegram limit is 4096 characters per message
+    for i in range(0, len(text), 4000):
+        chunk = text[i:i + 4000]
+        resp = requests.post(
+            f"{TELEGRAM_API}/sendMessage",
+            json={"chat_id": chat_id, "text": chunk},
+            timeout=20,
+        )
+        resp.raise_for_status()
+    return {"ok": True}
+
+
+def ai_reply(user_text):
+    if not GEMINI_API_KEY:
+        return (
+            "Hi! Ami TeckitnAiBot. Tomar message ta peyechi, "
+            "ektu pore Connie tomake reply dibe. "
+            "Tumi ki jante chao, seta ektu details e likho."
+        )
+    try:
+        url = (
+            "https://generativelanguage.googleapis.com/v1beta/models/"
+            f"gemini-2.0-flash:generateContent?key={GEMINI_API_KEY}"
+        )
+        payload = {
+            "contents": [
+                {
+                    "parts": [
+                        {
+                            "text": (
+                                "You are a helpful Telegram bot assistant. "
+                                "Reply in the same language as the user, "
+                                "short and helpful.\n\nUser: " + user_text
+                            )
+                        }
+                    ]
+                }
+            ]
+        }
+        resp = requests.post(url, json=payload, timeout=30)
+        resp.raise_for_status()
+        data = resp.json()
+        return data["candidates"][0]["content"]["parts"][0]["text"]
+    except Exception:
+        return (
+            "Tomar message ta peyechi, kintu ekhon AI reply dite parchi na. "
+            "Connie ektu pore reply dibe."
+        )
+
+
+@app.route("/", methods=["GET"])
+def health():
+    return jsonify({"ok": True, "bot": "TeckitnAiBot webhook"})
+
+
+@app.route("/webhook", methods=["POST"])
+def webhook():
+    if WEBHOOK_SECRET:
+        secret = request.headers.get("X-Telegram-Bot-Api-Secret-Token", "")
+        if secret != WEBHOOK_SECRET:
+            return jsonify({"ok": False}), 403
+    update = request.get_json(force=True, silent=True) or {}
+    message = update.get("message") or {}
+    text = (message.get("text") or "").strip()
+    chat = message.get("chat") or {}
+    chat_id = chat.get("id")
+    if not chat_id or not text:
+        return jsonify({"ok": True})
+    if text == "/start":
+        reply = (
+            "Hi! Ami Muse ai bot. Tomake kivabe help korte pari? "
+            "Tomar proshno ta likho, ami reply dibo."
+        )
+    else:
+        reply = ai_reply(text)
+    send_message(chat_id, reply)
+    return jsonify({"ok": True})
+
+
+if __name__ == "__main__":
+    port = int(os.environ.get("PORT", "3000"))
+    app.run(host="0.0.0.0", port=port)
